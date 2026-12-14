@@ -24,7 +24,25 @@ class CertificadoPdf extends Page {
             return 'Certificado não encontrado.';
         }
 
-        $dados = self::geraCertPdf($id);
+        try {
+            $dados = self::geraCertPdf($id);
+        } catch (\Throwable $e) {
+            // #region agent log
+            self::agentDebugLog('H1', 'CertificadoPdf.php:index', 'gera_falhou', [
+                'id' => $id,
+                'erro' => $e->getMessage(),
+            ]);
+            // #endregion
+            $msg = htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8');
+            return '<!DOCTYPE html><html lang="pt-br"><meta charset="utf-8"><title>Certificado</title><body style="font-family:sans-serif;padding:2rem"><p>'.$msg.'</p></body></html>';
+        }
+
+        // #region agent log
+        self::agentDebugLog('H1', 'CertificadoPdf.php:index', 'gera_ok', [
+            'id' => $id,
+            'temQr' => strpos((string)($dados['img_qrcode'] ?? ''), 'src=') !== false,
+        ]);
+        // #endregion
 
         return View::render('admin/modules/certificados/certificado', [
             'img-qrcode' => $dados['img_qrcode'],
@@ -112,9 +130,9 @@ class CertificadoPdf extends Page {
         $nomeArquivoQr   = 'qr_' . $codigo . '.png';
         $caminhoCompleto = $caminhoSalvar . $nomeArquivoQr;
 
-        $imgData = @file_get_contents($qrCodeUrl);
-        if ($imgData === false || file_put_contents($caminhoCompleto, $imgData) === false) {
-            throw new \Exception("Erro ao salvar a imagem QR Code em: " . $caminhoCompleto);
+        $imgData = self::baixarQr($qrCodeUrl);
+        if ($imgData === null || file_put_contents($caminhoCompleto, $imgData) === false) {
+            throw new \Exception('Não foi possível gerar o QR do certificado. Verifique se o site da escola está cadastrado e tente de novo.');
         }
 
         $img_qrcode = '<img id="qrCodeImg" src="' . URL . $diretorioImg . $nomeArquivoQr . '" style="display:none;">';
@@ -228,5 +246,52 @@ SCRIPT;
             'img_qrcode' => $img_qrcode,
             'script'     => $script,
         ];
+    }
+
+    /** Baixa o PNG do QR com tempo limite, para a página não ficar sem resposta. */
+    private static function baixarQr(string $url): ?string {
+        if (!function_exists('curl_init')) {
+            $ctx = stream_context_create(['http' => ['timeout' => 8]]);
+            $raw = @file_get_contents($url, false, $ctx);
+            return is_string($raw) && $raw !== '' ? $raw : null;
+        }
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 8,
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_FOLLOWLOCATION => true,
+        ]);
+        $raw = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        if (!is_string($raw) || $raw === '' || $code >= 400) {
+            return null;
+        }
+        return $raw;
+    }
+
+    /** @param array<string,mixed> $data */
+    private static function agentDebugLog(string $hypothesisId, string $location, string $message, array $data = []): void {
+        // #region agent log
+        $line = json_encode([
+            'sessionId' => '6b4d05',
+            'hypothesisId' => $hypothesisId,
+            'location' => $location,
+            'message' => $message,
+            'data' => $data,
+            'timestamp' => (int)round(microtime(true) * 1000),
+        ], JSON_UNESCAPED_UNICODE);
+        if ($line === false) {
+            return;
+        }
+        $linha = $line."\n";
+        @file_put_contents('C:\\Users\\Meu PC\\.cursor\\debug-logs\\debug-6b4d05.log', $linha, FILE_APPEND | LOCK_EX);
+        $dir = dirname(__DIR__, 3).DIRECTORY_SEPARATOR.'storage'.DIRECTORY_SEPARATOR.'logs';
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0755, true);
+        }
+        @file_put_contents($dir.DIRECTORY_SEPARATOR.'whatsapp-debug-6b4d05.log', $linha, FILE_APPEND | LOCK_EX);
+        // #endregion
     }
 }

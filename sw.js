@@ -4,7 +4,7 @@
  */
 'use strict';
 
-var CACHE_VERSION = 'painel-cti-v1';
+var CACHE_VERSION = 'painel-cti-v2';
 var STATIC_PATHS = [
 	'resources/css/styles.css',
 	'resources/css/panel-theme.css',
@@ -64,13 +64,19 @@ self.addEventListener('fetch', function (event) {
 
 	var url = new URL(req.url);
 
-	/* Navegação e API: sempre rede (sessão PHP) */
+	/* Navegação e API: sempre rede (sessão PHP).
+	   Se a rede cair, devolve HTML — nunca o CSS (o navegador mostrava o arquivo como página). */
 	if (req.mode === 'navigate'
 		|| url.pathname.indexOf('/painel') !== -1 && req.headers.get('accept') && req.headers.get('accept').indexOf('text/html') !== -1
 		|| url.pathname.indexOf('/webhook/') !== -1) {
 		event.respondWith(
-			fetch(req).catch(function () {
-				return caches.match(basePath() + 'resources/css/styles.css');
+			fetch(req).then(function (res) {
+				return res;
+			}).catch(function () {
+				return new Response(
+					'<!DOCTYPE html><html lang="pt-br"><meta charset="utf-8"><title>Falha ao abrir</title><body style="font-family:sans-serif;padding:2rem"><p>Não foi possível abrir esta página. Atualize e tente de novo.</p></body></html>',
+					{ status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+				);
 			})
 		);
 		return;
