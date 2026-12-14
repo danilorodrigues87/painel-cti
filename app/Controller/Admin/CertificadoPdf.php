@@ -27,22 +27,9 @@ class CertificadoPdf extends Page {
         try {
             $dados = self::geraCertPdf($id);
         } catch (\Throwable $e) {
-            // #region agent log
-            self::agentDebugLog('H1', 'CertificadoPdf.php:index', 'gera_falhou', [
-                'id' => $id,
-                'erro' => $e->getMessage(),
-            ]);
-            // #endregion
             $msg = htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8');
             return '<!DOCTYPE html><html lang="pt-br"><meta charset="utf-8"><title>Certificado</title><body style="font-family:sans-serif;padding:2rem"><p>'.$msg.'</p></body></html>';
         }
-
-        // #region agent log
-        self::agentDebugLog('H1', 'CertificadoPdf.php:index', 'gera_ok', [
-            'id' => $id,
-            'temQr' => strpos((string)($dados['img_qrcode'] ?? ''), 'src=') !== false,
-        ]);
-        // #endregion
 
         return View::render('admin/modules/certificados/certificado', [
             'img-qrcode' => $dados['img_qrcode'],
@@ -269,29 +256,5 @@ SCRIPT;
             return null;
         }
         return $raw;
-    }
-
-    /** @param array<string,mixed> $data */
-    private static function agentDebugLog(string $hypothesisId, string $location, string $message, array $data = []): void {
-        // #region agent log
-        $line = json_encode([
-            'sessionId' => '6b4d05',
-            'hypothesisId' => $hypothesisId,
-            'location' => $location,
-            'message' => $message,
-            'data' => $data,
-            'timestamp' => (int)round(microtime(true) * 1000),
-        ], JSON_UNESCAPED_UNICODE);
-        if ($line === false) {
-            return;
-        }
-        $linha = $line."\n";
-        @file_put_contents('C:\\Users\\Meu PC\\.cursor\\debug-logs\\debug-6b4d05.log', $linha, FILE_APPEND | LOCK_EX);
-        $dir = dirname(__DIR__, 3).DIRECTORY_SEPARATOR.'storage'.DIRECTORY_SEPARATOR.'logs';
-        if (!is_dir($dir)) {
-            @mkdir($dir, 0755, true);
-        }
-        @file_put_contents($dir.DIRECTORY_SEPARATOR.'whatsapp-debug-6b4d05.log', $linha, FILE_APPEND | LOCK_EX);
-        // #endregion
     }
 }
